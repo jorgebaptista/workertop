@@ -13,9 +13,9 @@ import (
 // A worker is the public state of one thread. Never keep a transcript, tool
 // output, prompt, or intermediate reasoning in the display model.
 type worker struct {
-	ID, Project, Activity string
-	Updated               time.Time
-	Finished              bool
+	ID, Project, Title, Activity string
+	Updated                      time.Time
+	Finished                     bool
 }
 
 type event struct {

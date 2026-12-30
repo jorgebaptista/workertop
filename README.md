@@ -1,6 +1,6 @@
 # workertop
 
-A tiny animated terminal office for your local Codex sessions. Each session gets a worker, a desk, and a monitor that shows what Codex is doing.
+A tiny animated terminal office for your local Codex sessions. Each worker's monitor shows the repo, the Codex task title, and the latest activity.
 
 [![Workertop demo showing workers arriving, editing files, running tests, finishing, and leaving](docs/workertop.gif)](https://raw.githubusercontent.com/pereira0x/workertop/main/docs/workertop-demo.mp4)
 
@@ -30,7 +30,7 @@ Press **q**, **Esc**, or **Ctrl+C** to exit.
 
 ## Watch live sessions
 
-Run `workertop` alongside Codex. Each monitor shows the project directory, the last four characters of the session ID, and the latest activity.
+Run `workertop` alongside Codex. The monitor frame shows the project directory and the last four characters of the session ID. The task title appears in gold above the live activity. Long titles scroll, pausing at each end. Sessions without a saved title still show the project and activity.
 
 - Start a session and a worker walks in. Their monitor updates as Codex reads files, edits code, runs commands, or writes a reply.
 - A completed or stopped turn displays `✓ finish`. A follow-up in the same thread wakes the worker at the same desk.
@@ -46,7 +46,9 @@ workertop --sessions /path/to/logs    # Watch another sessions directory
 
 Workertop checks for changes to JSONL files under `$CODEX_HOME/sessions` or `~/.codex/sessions` once a second. It follows existing files and discovers new ones, including resumed sessions in older date folders. It never writes to the logs or connects to a server.
 
-Activity labels are inferred from Codex events. Project and file names can appear on the screens. Prompts, replies, full shell commands, and tool output stay off the display. Sessions that don't write local logs won't appear.
+Workertop matches saved titles to session IDs in `session_index.jsonl`, next to the `sessions` directory. Renaming a thread updates its title without changing its seat or idle timer. Workertop never generates titles or falls back to displaying your prompt.
+
+Activity labels are inferred from Codex events. If you're sharing your screen, remember that saved titles and project and file names are visible. Replies, full shell commands, and tool output stay off the display. Sessions that don't write local logs won't appear.
 
 ## Build from source
 

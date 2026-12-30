@@ -2,6 +2,7 @@ package main
 
 import (
 	"strings"
+	"time"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/mattn/go-runewidth"
@@ -26,9 +27,9 @@ func appearance(id string) avatar {
 	}
 }
 
-func (f *frame) desk(d station, p worker) {
+func (f *frame) desk(d station, p worker, titleAge time.Duration) {
 	x, y, end := d.x, d.y, d.x+d.width-1
-	mx, mw := x+8, d.width-12
+	mx, mw := x+7, d.width-10
 	center := mx + mw/2
 	active := p.ID != ""
 	frameColor, leg, key := rim, dim, rim
@@ -53,11 +54,11 @@ func (f *frame) desk(d station, p worker) {
 	f.put(mx+mw-3, y+3, "·", dim)
 
 	// Table, keyboard and PC tower.
-	f.put(mx, y+4, "┏"+strings.Repeat("━", end-mx-1)+"┓", leg)
-	f.put(mx+1, y+4, "▀▀▀▀", key)
+	f.put(x+8, y+4, "┏"+strings.Repeat("━", d.width-10)+"┓", leg)
+	f.put(x+9, y+4, "▀▀▀▀", key)
 	f.put(center, y+4, "┷", frameColor)
 	for row := 5; row <= 6; row++ {
-		f.put(mx, y+row, "┃", leg)
+		f.put(x+8, y+row, "┃", leg)
 		f.put(end, y+row, "┃", leg)
 	}
 	f.put(end-6, y+5, "▐   ▌", dim)
@@ -69,23 +70,22 @@ func (f *frame) desk(d station, p worker) {
 	a := appearance(p.ID)
 	f.put(end-4, y+5, "●", mint)
 	f.put(mx+mw-3, y+3, "●", mint)
-	f.monitor(mx+1, y+1, mw-2, p, a)
+	f.monitor(mx+1, y+1, mw-2, p, a, titleAge)
 	f.seated(x, y, a, p.Finished)
 
 	// Coffee mug and a little rising steam.
-	f.put(end-2, y+3, "█", a.shirt)
-	f.put(end-1, y+3, "◗", a.shirt)
+	f.put(end-1, y+3, "█◗", a.shirt)
 	switch ((f.tick + a.phase) / 6) % 5 {
 	case 0, 1:
-		f.put(end-2, y+2, "~", gray)
+		f.put(end-1, y+2, "~", gray)
 	case 2:
-		f.put(end-2, y+1, "˙", dim)
+		f.put(end-1, y+1, "˙", dim)
 	case 3:
-		f.put(end-1, y+1, "˙", rim)
+		f.put(end, y+1, "˙", rim)
 	}
 }
 
-func (f *frame) monitor(x, y, width int, p worker, a avatar) {
+func (f *frame) monitor(x, y, width int, p worker, a avatar, titleAge time.Duration) {
 	// Keep the end of the ID: the beginning of a Codex UUID is time-based.
 	id := []rune(base(p.ID))
 	label := string(id[max(0, len(id)-4):])
@@ -94,16 +94,30 @@ func (f *frame) monitor(x, y, width int, p worker, a avatar) {
 	if width < 16 {
 		inset = 0
 	}
-	space := width - inset - 3
-	if width >= 18 && width-tag-5 >= runewidth.StringWidth(p.Project) {
-		f.paint(x+width-tag-1, y, label, gray, glass)
-		space = width - tag - 5
+	if p.Title != "" {
+		// Put the project on the top edge, leaving the task and activity
+		// visible together without taking a row away from the office.
+		space := width - tag - 6
+		if runewidth.StringWidth(p.Project) > space {
+			space = width - 4
+			f.put(x, y+2, " "+label+" ", gray)
+		} else {
+			f.put(x+width-tag-2, y-1, " "+label+" ", gray)
+		}
+		f.put(x, y-1, " ● ", a.shirt)
+		f.put(x+3, y-1, runewidth.Truncate(p.Project, space, "…")+" ", white)
+		f.title(x, y, width, p.Title, titleAge)
 	} else {
-		// Move the tag to the bezel on narrow displays.
-		f.put(x+width-tag-2, y-1, " "+label+" ", gray)
+		space := width - inset - 3
+		if width >= 18 && width-tag-5 >= runewidth.StringWidth(p.Project) {
+			f.paint(x+width-tag-1, y, label, gray, glass)
+			space = width - tag - 5
+		} else {
+			f.put(x+width-tag-2, y-1, " "+label+" ", gray)
+		}
+		f.paint(x+inset, y, "●", a.shirt, glass)
+		f.paint(x+inset+2, y, runewidth.Truncate(p.Project, space, "…"), white, glass)
 	}
-	f.paint(x+inset, y, "●", a.shirt, glass)
-	f.paint(x+inset+2, y, runewidth.Truncate(p.Project, space, "…"), white, glass)
 	if p.Finished {
 		f.paint(x+inset, y+1, "✓ finish", mint, glass)
 		return
@@ -114,6 +128,30 @@ func (f *frame) monitor(x, y, width int, p worker, a avatar) {
 	if n := runewidth.StringWidth(work); n < width-2-inset && ((f.tick+a.phase)/5)%2 == 0 {
 		f.paint(x+2+inset+n, y+1, "▏", mint, glass)
 	}
+}
+
+// Keep short names still. Long names pause at both ends and scroll at a
+// reading pace, independent of how often the session changes activity.
+func (f *frame) title(x, y, width int, name string, age time.Duration) {
+	// Match the frame's per-rune cell widths, including emoji sequences.
+	extra := -width
+	for _, ch := range name {
+		extra += runewidth.RuneWidth(ch)
+	}
+	if extra > 0 {
+		step := int(age/(300*time.Millisecond)) % (extra + 14)
+		offset := min(extra, max(0, step-7))
+		if offset < extra {
+			width--
+			f.paint(x+width, y, "…", gold, glass)
+		}
+		f.paintWithin(x-offset, y, name, gold, glass, x, x+width)
+		return
+	}
+	if extra < 0 {
+		x++
+	}
+	f.paint(x, y, name, gold, glass)
 }
 
 func (f *frame) head(x, y int, a avatar, left, rest bool) {

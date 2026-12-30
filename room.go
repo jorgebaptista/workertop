@@ -6,9 +6,10 @@ const walkTime = 1500 * time.Millisecond
 
 type seat struct {
 	worker
-	arrival time.Time
-	exiting worker
-	exit    time.Time
+	arrival    time.Time
+	titleStart time.Time
+	exiting    worker
+	exit       time.Time
 }
 
 type room struct {
@@ -39,6 +40,9 @@ func (r *room) arrange(people []worker, count int, now time.Time) {
 			continue
 		}
 		if p, ok := remaining[s.ID]; ok {
+			if p.Title != s.Title {
+				s.titleStart = now
+			}
 			s.worker = p
 			delete(remaining, s.ID)
 		} else {
@@ -61,12 +65,14 @@ func (r *room) arrange(people []worker, count int, now time.Time) {
 		}
 		s := &r.seats[free]
 		s.worker = p
+		s.titleStart = now
 		s.arrival = time.Time{}
 		if r.loaded && !resized {
 			s.arrival = now
 			if s.exiting.ID != "" {
 				s.arrival = s.exit.Add(walkTime)
 			}
+			s.titleStart = s.arrival.Add(walkTime)
 		}
 		delete(remaining, p.ID)
 	}
@@ -108,7 +114,7 @@ func plan(width, height, limit int) layout {
 	rows := (count + target - 1) / target
 	cols := (count + rows - 1) / rows
 	cell := (width - 2) / cols
-	size := min(43, max(26, cell-3))
+	size := min(43, max(26, cell-2))
 	for n := 0; n < count; n++ {
 		row, col := n/cols, n%cols
 		inRow := min(cols, count-row*cols)

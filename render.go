@@ -38,18 +38,23 @@ type frame struct {
 }
 
 func (f *frame) paint(x, y int, text string, fg, bg tcell.Color) {
+	f.paintWithin(x, y, text, fg, bg, 0, f.width)
+}
+
+func (f *frame) paintWithin(x, y int, text string, fg, bg tcell.Color, left, right int) {
 	if y < 0 || y >= f.height {
 		return
 	}
+	left, right = max(0, left), min(f.width, right)
 	for _, ch := range text {
 		w := runewidth.RuneWidth(ch)
 		if w <= 0 {
 			continue
 		}
-		if x+w > f.width {
+		if x+w > right {
 			break
 		}
-		if x >= 0 {
+		if x >= left {
 			f.cells[y*f.width+x] = pixel{ch, fg, bg}
 			if w == 2 {
 				f.cells[y*f.width+x+1] = pixel{0, fg, bg}
@@ -97,9 +102,9 @@ func (f *frame) draw(r room, now time.Time, isDemo bool, notice string) (walking
 	for i, d := range f.desks {
 		s := r.seats[i]
 		if s.ID == "" || now.Sub(s.arrival) < walkTime {
-			f.desk(d, worker{})
+			f.desk(d, worker{}, 0)
 		} else {
-			f.desk(d, s.worker)
+			f.desk(d, s.worker, now.Sub(s.titleStart))
 		}
 		if s.ID != "" {
 			if s.Finished {

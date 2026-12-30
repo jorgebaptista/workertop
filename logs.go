@@ -85,8 +85,9 @@ func readAt(f *os.File, offset, length int64) ([]byte, error) {
 }
 
 type logReader struct {
-	root  string
-	files map[string]cursor
+	root   string
+	files  map[string]cursor
+	titles titleIndex
 }
 
 type snapshot struct {
@@ -142,7 +143,13 @@ func (r *logReader) scan(now time.Time) snapshot {
 		result.notice = "cannot read sessions"
 	}
 	r.files = recent
+	if len(byID) > 0 {
+		r.titles.refresh(filepath.Join(r.root, "..", "session_index.jsonl"))
+	}
 	for _, w := range byID {
+		// Titles can arrive or change independently of the rollout. A rename
+		// shouldn't change the activity, seat or five-minute idle timer.
+		w.Title = r.titles.names[w.ID]
 		result.workers = append(result.workers, w)
 	}
 	// Prefer working threads when assigning desks at startup or filling a
