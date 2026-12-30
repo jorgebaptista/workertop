@@ -23,8 +23,10 @@ const (
 
 type cursor struct {
 	worker
-	info   fs.FileInfo
-	offset int64
+	info         fs.FileInfo
+	offset       int64
+	haveMeta     bool
+	historyStart uint64
 }
 
 func (c *cursor) refresh(path string, info fs.FileInfo) error {
@@ -44,7 +46,9 @@ func (c *cursor) refresh(path string, info fs.FileInfo) error {
 	}
 	defer file.Close()
 
-	if c.info == nil {
+	// A poll may have caught an empty file or partial header just before
+	// Codex appended several megabytes of inherited history.
+	if c.offset == 0 {
 		c.ID, c.Project = strings.TrimSuffix(path, ".jsonl"), "codex"
 		if info.Size() > maxTail {
 			first, err := readAt(file, 0, maxHead)
@@ -149,7 +153,9 @@ func (r *logReader) scan(now time.Time) snapshot {
 	for _, w := range byID {
 		// Titles can arrive or change independently of the rollout. A rename
 		// shouldn't change the activity, seat or five-minute idle timer.
-		w.Title = r.titles.names[w.ID]
+		if name := r.titles.names[w.ID]; name != "" {
+			w.Title = name
+		}
 		result.workers = append(result.workers, w)
 	}
 	// Prefer working threads when assigning desks at startup or filling a

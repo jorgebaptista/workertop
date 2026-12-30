@@ -20,11 +20,16 @@ type worker struct {
 
 type event struct {
 	Timestamp string `json:"timestamp"`
+	Ordinal   uint64 `json:"ordinal"`
 	Type      string `json:"type"`
 	Payload   item   `json:"payload"`
 }
 
 type item struct {
+	agentInfo
+	Source       json.RawMessage `json:"source"`
+	HistoryStart uint64          `json:"subagent_history_start_ordinal"`
+
 	Type      string          `json:"type"`
 	ID        string          `json:"id"`
 	SessionID string          `json:"session_id"`
@@ -40,21 +45,31 @@ type item struct {
 	Item      *item           `json:"item"`
 }
 
-func (w *worker) consume(line []byte, modified time.Time) {
+func (c *cursor) consume(line []byte, modified time.Time) {
 	var e event
 	if json.Unmarshal(line, &e) != nil {
 		return
 	}
+	// A spawned thread can include the parent's rollout after its own
+	// header. Only the first header belongs to this file, even on older
+	// rollouts without ordinals.
+	if e.Ordinal > 0 && e.Ordinal < c.historyStart {
+		return
+	}
+	w := &c.worker
 	p := e.Payload
 	at, err := time.Parse(time.RFC3339Nano, e.Timestamp)
 	if err != nil {
 		at = modified
 	}
 	if e.Type == "session_meta" || e.Type == "turn_context" {
-		if p.Cwd != "" {
-			w.Project = base(p.Cwd)
-		}
 		if e.Type == "session_meta" {
+			if c.haveMeta {
+				return
+			}
+			c.haveMeta = true
+			c.historyStart = p.HistoryStart
+			w.Title = p.agentTitle()
 			if p.ID != "" {
 				w.ID = p.ID
 			} else if p.SessionID != "" {
@@ -63,6 +78,9 @@ func (w *worker) consume(line []byte, modified time.Time) {
 			if w.Updated.IsZero() {
 				w.update("starting", at)
 			}
+		}
+		if p.Cwd != "" {
+			w.Project = base(p.Cwd)
 		}
 		return
 	}

@@ -75,6 +75,76 @@ func TestTitlesFollowThreadID(t *testing.T) {
 	}
 }
 
+func TestSpawnedWorkerTitleWhileRunningAndAfterRestart(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	home := t.TempDir()
+	index := filepath.Join(home, "session_index.jsonl")
+	r := logReader{root: filepath.Join(home, "sessions")}
+	child := filepath.Join(r.root, "child.jsonl")
+	writeLog(t, index, now, `{"id":"abc","thread_name":"Parent task"}`+"\n")
+	writeLog(t, filepath.Join(r.root, "parent.jsonl"), now, meta+record(now, "task_started"))
+	writeLog(t, child, now, "")
+	early := logReader{root: r.root}
+	early.scan(now)
+	r.scan(now)
+	writeLog(t, child, now, `{"ordinal":0,"type":"session_meta","payload":{"id":"child","session_id":"abc","cwd":"/projects/site","agent_path":"/root/review_ui","agent_nickname":"Ada","subagent_history_start_ordinal":5}}
+`)
+	check := func(reader *logReader, wantTitle, wantActivity string) {
+		t.Helper()
+		s := reader.scan(now)
+		if len(s.workers) != 2 || s.notice != "" {
+			t.Fatalf("expected separate parent and child: %+v", s)
+		}
+		for _, w := range s.workers {
+			if w.ID == "abc" && w.Title == "Parent task" && w.Activity == "thinking" {
+				continue
+			}
+			if w.ID != "child" || w.Project != "site" || w.Title != wantTitle || w.Activity != wantActivity {
+				t.Fatalf("wanted %q, %q on child, got %+v", wantTitle, wantActivity, w)
+			}
+		}
+	}
+	check(&r, "review_ui", "starting")
+	// A fork copies the parent's header, context and events after the child's
+	// header. Those records can arrive over multiple polls.
+	writeLog(t, child, now, `{"ordinal":1,"type":"session_meta","payload":{"id":"abc","cwd":"/projects/workertop"}}
+{"ordinal":2,"type":"turn_context","payload":{"cwd":"/projects/other"}}
+{"ordinal":3,"type":"event_msg","payload":{"type":"task_complete"}}
+`)
+	check(&r, "review_ui", "starting")
+	writeLog(t, child, now, `{"ordinal":4,"type":"response_item","payload":{"output":"`+strings.Repeat("x", maxTail)+`"}}
+{"ordinal":5,"type":"event_msg","payload":{"type":"task_started"}}
+`)
+	check(&r, "review_ui", "thinking")
+	check(&early, "review_ui", "thinking")
+	check(&logReader{root: r.root}, "review_ui", "thinking")
+	writeLog(t, index, now, `{"id":"child","thread_name":"Review the layout"}`+"\n")
+	check(&r, "Review the layout", "thinking")
+	writeLog(t, index, now, `{"id":"child","thread_name":""}`+"\n")
+	writeLog(t, child, now, record(now, "task_complete"))
+	check(&r, "review_ui", "finish")
+}
+
+func TestSpawnedWorkerMetadata(t *testing.T) {
+	now := time.Now()
+	for _, tt := range []struct{ fields, title string }{
+		{`"source":{"subagent":{"thread_spawn":{"agent_path":"/root/api/check_tests","agent_nickname":"Ada"}}}`, "check_tests"},
+		{`"source":{"subagent":{"thread_spawn":{"agent_nickname":"Ada"}}}`, "Ada"},
+		{`"agent_nickname":"  A\u001bda\n "`, "Ada"},
+		{`"agent_role":"explorer"`, "explorer"},
+		{`"source":"vscode","agent_path":"/root"`, ""},
+	} {
+		r := logReader{root: filepath.Join(t.TempDir(), "sessions")}
+		// Older records may lack ordinals. Keep the first session's ID.
+		header := `{"type":"session_meta","payload":{"id":"own","cwd":"/projects/own",` + tt.fields + "}}\n"
+		writeLog(t, filepath.Join(r.root, "own.jsonl"), now, header+meta+record(now, "task_started"))
+		s := r.scan(now)
+		if len(s.workers) != 1 || s.workers[0].ID != "own" || s.workers[0].Project != "own" || s.workers[0].Title != tt.title {
+			t.Errorf("for %s want title %q and original identity, got %+v", tt.fields, tt.title, s)
+		}
+	}
+}
+
 func TestTaskOnMonitor(t *testing.T) {
 	now := time.Now()
 	w := worker{ID: "test-0123", Project: "workertop", Title: "Build a Codex worker room", Activity: "go test"}

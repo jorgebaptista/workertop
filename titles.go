@@ -5,9 +5,43 @@ import (
 	"encoding/json"
 	"io/fs"
 	"os"
+	"path"
 	"strings"
 	"unicode"
 )
+
+type agentInfo struct {
+	AgentPath     string `json:"agent_path"`
+	AgentNickname string `json:"agent_nickname"`
+	AgentRole     string `json:"agent_role"`
+}
+
+// Spawned threads may never get an entry in the title index. Codex stores
+// their task name in the last component of the agent path.
+func (p item) agentTitle() string {
+	var source struct {
+		Subagent struct {
+			Spawn agentInfo `json:"thread_spawn"`
+		} `json:"subagent"`
+	}
+	// Ordinary sessions can have a string source such as "vscode".
+	if len(p.Source) > 0 && p.Source[0] == '{' {
+		_ = json.Unmarshal(p.Source, &source)
+	}
+	spawn := source.Subagent.Spawn
+	for _, s := range []string{p.AgentPath, spawn.AgentPath} {
+		s = strings.Trim(cleanTitle(s), "/ ")
+		if name := path.Base(s); s != "root" && name != "." && name != ".." {
+			return name
+		}
+	}
+	for _, s := range []string{p.AgentNickname, spawn.AgentNickname, p.AgentRole, spawn.AgentRole} {
+		if name := cleanTitle(s); name != "" {
+			return name
+		}
+	}
+	return ""
+}
 
 // Codex keeps thread names in a separate, optional JSONL index next to the
 // sessions directory. Reload it only when the file changes, including when

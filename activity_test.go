@@ -29,7 +29,7 @@ func TestActivity(t *testing.T) {
 	}
 	now := time.Now()
 	for _, tt := range tests {
-		var w worker
+		var w cursor
 		w.consume([]byte(tt.event), now)
 		if w.Activity != tt.label || w.Finished != (tt.label == "finish") || !w.Updated.Equal(now) {
 			t.Errorf("for %s got %+v, want %q", tt.event, w, tt.label)
@@ -38,7 +38,7 @@ func TestActivity(t *testing.T) {
 }
 
 func TestActivityDoesNotExposeContent(t *testing.T) {
-	var w worker
+	var w cursor
 	for _, row := range []string{
 		`{"type":"response_item","payload":{"type":"function_call","name":"exec_command","arguments":"{\"cmd\":\"curl -H 'Authorization: private' example.test\"}"}}`,
 		`{"type":"response_item","payload":{"type":"custom_tool_call_output","output":"private"}}`,
@@ -66,7 +66,7 @@ func TestBaseName(t *testing.T) {
 }
 
 func TestResponseHeaderAndRestart(t *testing.T) {
-	var w worker
+	var w cursor
 	end := time.Date(2026, 1, 1, 13, 0, 0, 0, time.UTC)
 	for _, row := range []string{
 		`{"type":"session_meta","payload":{"id":"a","cwd":"/private/path/code"}}`,
